@@ -1,0 +1,11 @@
+ultralytics
+opencv-python
+streamlit
+torch
+torchvision
+transformers
+pillow
+faiss-cpu
+langchain
+langchain-community
+langchain-ollama
