@@ -7,6 +7,8 @@ sampled person detections with natural-language visual descriptions.
 
 - Upload MP4, AVI, MOV, and MKV videos through Streamlit
 - Detect and track people with Ultralytics YOLO26n and ByteTrack
+- Detect selectable COCO categories with color-coded boxes: people, bicycles,
+  motorcycles/scooters, cars, buses, trucks, traffic lights, and stop signs
 - Save annotated video and sampled person crops
 - Embed person crops and search them with CLIP
 - Store video metadata in SQLite and embeddings in a FAISS CPU index
@@ -74,12 +76,12 @@ The first video analysis may take longer while models are downloaded and loaded.
 streamlit run app.py
 ```
 
-Upload a video, save it to the local library, and choose **Analyze video**.
-Analysis tracks people in each frame, saves an annotated H.264 MP4 that browser
-players can play, and creates a CLIP embedding for each person's sampled crop.
-Legacy analyzed videos are converted the first time they are opened. Use the
-search panel to look for visible attributes such as clothing. Search is enabled
-after analysis.
+Upload a video, save it to the local library, choose the object categories, and
+select **Analyze video**. Matching objects are tracked and drawn in their
+category color. People are sampled for CLIP embeddings and natural-language
+search; other categories appear in the annotated video but are not searchable.
+Analysis saves an H.264 MP4 that browser players can play. Legacy analyzed
+videos are converted the first time they are opened.
 
 ### 4. Optional: enable generated answers with Ollama
 
@@ -101,6 +103,9 @@ app's search panel. Retrieval works without Ollama.
 - CLIP similarity is a retrieval score, not a probability or proof.
 - Search results are sampled person crops, not a complete semantic description
   of all objects or events in the scene.
+- Road-sign detection is limited to the model's COCO stop-sign class; it does
+  not recognize arbitrary road signs. Scooter detections use the motorcycle
+  class.
 - Track IDs are temporary and are not persistent identity labels.
 - Video quality, occlusion, lighting, and camera angle affect results.
 - Uploaded footage and generated files remain local in the project directories.

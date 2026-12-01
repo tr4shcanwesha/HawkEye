@@ -15,7 +15,12 @@ from storage import (
     save_upload,
     set_video_status,
 )
-from video_processor import ensure_browser_compatible, process_video
+from video_processor import (
+    DEFAULT_CLASS_IDS,
+    OBJECT_CLASSES,
+    ensure_browser_compatible,
+    process_video,
+)
 
 st.set_page_config(page_title="HawkEye", page_icon="👁️", layout="wide")
 initialize_storage()
@@ -66,6 +71,35 @@ if video is None:
 left, right = st.columns([2, 1], gap="large")
 with left:
     st.subheader(video["filename"])
+    selected_labels = st.multiselect(
+        "Object categories",
+        options=[OBJECT_CLASSES[class_id]["label"] for class_id in DEFAULT_CLASS_IDS],
+        default=[
+            OBJECT_CLASSES[class_id]["label"] for class_id in video["class_ids"]
+        ],
+        key=f"classes_{selected_id}",
+        disabled=video["status"] == "complete",
+        help=(
+            "Scooters use the model's motorcycle class. Road-sign detection is "
+            "limited to stop signs in the current model."
+        ),
+    )
+    selected_classes = [
+        class_id
+        for class_id in DEFAULT_CLASS_IDS
+        if OBJECT_CLASSES[class_id]["label"] in selected_labels
+    ]
+    legend_columns = st.columns(max(1, len(selected_classes)))
+    for column, class_id in zip(legend_columns, selected_classes):
+        class_info = OBJECT_CLASSES[class_id]
+        column.markdown(
+            f"<span style='color:{class_info['hex']}'>■</span> "
+            f"{class_info['label']}",
+            unsafe_allow_html=True,
+        )
+    if not selected_classes:
+        st.warning("Select at least one object category to analyze.")
+
     if video["status"] == "complete" and video["processed_path"]:
         playback_path = Path(video["processed_path"])
         if playback_path.is_file():
@@ -93,16 +127,26 @@ with left:
     if video["status"] != "complete":
         if video["status"] == "failed":
             st.error(f"Previous processing failed: {video['error'] or 'Unknown error'}")
-        if st.button("Analyze video", type="primary"):
+        if st.button(
+            "Analyze video",
+            type="primary",
+            disabled=not selected_classes,
+        ):
             progress_bar = st.progress(0.0, text="Preparing video analysis...")
             try:
-                set_video_status(selected_id, "processing", error=None)
+                set_video_status(
+                    selected_id,
+                    "processing",
+                    error=None,
+                    class_ids=selected_classes,
+                )
                 result = process_video(
                     video["upload_path"],
                     selected_id,
                     progress=lambda value: progress_bar.progress(
                         value, text=f"Analyzing video: {value:.0%}"
                     ),
+                    class_ids=selected_classes,
                 )
                 save_detections(selected_id, result["detections"])
                 set_video_status(
@@ -144,7 +188,7 @@ with right:
         query = st.text_input(
             "Visual description",
             placeholder="A person wearing a red shirt",
-            disabled=video["status"] != "complete",
+            disabled=video["status"] != "complete" or 0 not in selected_classes,
         )
         result_limit = st.slider("Maximum matches", 1, 20, 8)
         use_ollama = st.checkbox(
@@ -152,7 +196,8 @@ with right:
             help="Requires Ollama running with qwen2.5:3b pulled.",
         )
         submitted = st.form_submit_button(
-            "Search footage", disabled=video["status"] != "complete"
+            "Search footage",
+            disabled=video["status"] != "complete" or 0 not in selected_classes,
         )
 
     if submitted:

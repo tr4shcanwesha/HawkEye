@@ -17,6 +17,21 @@ from storage import CROPS_DIR, PROCESSED_DIR
 
 YOLO_MODEL = "yolo26n.pt"
 CLIP_MODEL = "openai/clip-vit-base-patch32"
+OBJECT_CLASSES = {
+    0: {"label": "Human", "color": (46, 204, 113), "hex": "#2ecc71"},
+    1: {"label": "Bicycle", "color": (15, 196, 241), "hex": "#f1c40f"},
+    2: {"label": "Car", "color": (255, 0, 0), "hex": "#0000ff"},
+    3: {
+        "label": "Motorcycle / Scooter",
+        "color": (255, 0, 255),
+        "hex": "#ff00ff",
+    },
+    5: {"label": "Bus", "color": (0, 165, 255), "hex": "#ffA500"},
+    7: {"label": "Truck", "color": (255, 255, 0), "hex": "#00ffff"},
+    9: {"label": "Traffic light", "color": (128, 0, 255), "hex": "#ff0080"},
+    11: {"label": "Stop sign", "color": (0, 0, 255), "hex": "#ff0000"},
+}
+DEFAULT_CLASS_IDS = tuple(OBJECT_CLASSES)
 
 
 def ensure_browser_compatible(
@@ -109,6 +124,7 @@ def process_video(
     video_id: str,
     progress: Callable[[float], None] | None = None,
     sample_interval_seconds: float = 1.0,
+    class_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """Track people through a video and return sampled crop embeddings."""
     source = Path(video_path)
@@ -116,6 +132,12 @@ def process_video(
         raise FileNotFoundError(f"Video file does not exist: {source}")
     if sample_interval_seconds <= 0:
         raise ValueError("Sampling interval must be greater than zero.")
+    class_ids = list(DEFAULT_CLASS_IDS) if class_ids is None else class_ids
+    if not class_ids:
+        raise ValueError("Select at least one object category to analyze.")
+    unsupported_classes = set(class_ids) - set(OBJECT_CLASSES)
+    if unsupported_classes:
+        raise ValueError(f"Unsupported object class IDs: {sorted(unsupported_classes)}")
 
     capture = cv2.VideoCapture(str(source))
     if not capture.isOpened():
@@ -168,28 +190,31 @@ def process_video(
                 frame,
                 persist=True,
                 tracker="bytetrack.yaml",
-                classes=[0],
+                classes=class_ids,
                 verbose=False,
             )[0]
             boxes = result.boxes
             should_sample = frame_number % sample_every == 0
             if boxes is not None and len(boxes) > 0:
                 coordinates = boxes.xyxy.cpu().numpy().astype(int)
+                detected_classes = boxes.cls.cpu().numpy().astype(int)
                 track_ids = (
                     boxes.id.cpu().numpy().astype(int)
                     if boxes.id is not None
                     else [None] * len(coordinates)
                 )
-                for person_index, (box, track_id) in enumerate(
+                for object_index, (box, track_id) in enumerate(
                     zip(coordinates, track_ids)
                 ):
+                    class_id = int(detected_classes[object_index])
+                    class_info = OBJECT_CLASSES[class_id]
                     x1, y1, x2, y2 = box.tolist()
                     x1, y1 = max(0, x1), max(0, y1)
                     x2, y2 = min(width, x2), min(height, y2)
-                    if should_sample and x2 > x1 and y2 > y1:
+                    if class_id == 0 and should_sample and x2 > x1 and y2 > y1:
                         crop = frame[y1:y2, x1:x2].copy()
                         crop_name = (
-                            f"frame_{frame_number:08d}_person_{person_index:03d}.jpg"
+                            f"frame_{frame_number:08d}_person_{object_index:03d}.jpg"
                         )
                         crop_path = crop_dir / crop_name
                         if not cv2.imwrite(str(crop_path), crop):
@@ -207,11 +232,15 @@ def process_video(
                         )
                         if len(pending_crops) >= 32:
                             embed_pending_crops()
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), (45, 205, 95), 2)
-                    label = f"Person {track_id}" if track_id is not None else "Person"
+                    cv2.rectangle(
+                        frame, (x1, y1), (x2, y2), class_info["color"], 2
+                    )
+                    label = class_info["label"]
+                    if track_id is not None:
+                        label = f"{label} {track_id}"
                     cv2.putText(
                         frame, label, (x1, max(20, y1 - 8)),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (45, 205, 95), 2,
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, class_info["color"], 2,
                     )
             writer.write(frame)
             frame_number += 1

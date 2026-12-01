@@ -65,7 +65,8 @@ def initialize_storage() -> None:
                 duration REAL,
                 frame_count INTEGER,
                 processed_path TEXT,
-                error TEXT
+                error TEXT,
+                class_ids TEXT NOT NULL DEFAULT '[0,1,2,3,5,7,9,11]'
             );
             CREATE TABLE IF NOT EXISTS detections (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,6 +82,19 @@ def initialize_storage() -> None:
                 ON detections(video_id, timestamp);
             """
         )
+        columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(videos)")
+        }
+        if "class_ids" not in columns:
+            connection.execute(
+                """
+                ALTER TABLE videos
+                ADD COLUMN class_ids TEXT NOT NULL DEFAULT '[0,1,2,3,5,7,9,11]'
+                """
+            )
+            connection.execute(
+                "UPDATE videos SET class_ids = '[0]' WHERE status = 'complete'"
+            )
 
     _load_or_rebuild_index()
 
@@ -155,7 +169,9 @@ def save_upload(filename: str, content: bytes) -> dict[str, Any]:
         row = connection.execute(
             "SELECT * FROM videos WHERE id = ?", (video_id,)
         ).fetchone()
-    return dict(row)
+    video = dict(row)
+    video["class_ids"] = json.loads(video["class_ids"])
+    return video
 
 
 def get_video(video_id: str) -> dict[str, Any] | None:
@@ -171,7 +187,11 @@ def get_video(video_id: str) -> dict[str, Any] | None:
             """,
             (video_id,),
         ).fetchone()
-    return dict(row) if row else None
+    if row is None:
+        return None
+    video = dict(row)
+    video["class_ids"] = json.loads(video["class_ids"])
+    return video
 
 
 def list_videos() -> list[dict[str, Any]]:
@@ -186,7 +206,10 @@ def list_videos() -> list[dict[str, Any]]:
             ORDER BY v.uploaded_at DESC
             """
         ).fetchall()
-    return [dict(row) for row in rows]
+    videos = [dict(row) for row in rows]
+    for video in videos:
+        video["class_ids"] = json.loads(video["class_ids"])
+    return videos
 
 
 def set_video_status(
@@ -197,6 +220,7 @@ def set_video_status(
     frame_count: int | None = None,
     processed_path: str | None = None,
     error: str | None = None,
+    class_ids: list[int] | None = None,
 ) -> None:
     initialize_storage()
     with _connect() as connection:
@@ -205,10 +229,19 @@ def set_video_status(
             UPDATE videos
             SET status = ?, duration = COALESCE(?, duration),
                 frame_count = COALESCE(?, frame_count),
-                processed_path = COALESCE(?, processed_path), error = ?
+            processed_path = COALESCE(?, processed_path), error = ?,
+            class_ids = COALESCE(?, class_ids)
             WHERE id = ?
             """,
-            (status, duration, frame_count, processed_path, error, video_id),
+            (
+            status,
+            duration,
+            frame_count,
+            processed_path,
+            error,
+            json.dumps(class_ids) if class_ids is not None else None,
+            video_id,
+            ),
         )
         if cursor.rowcount == 0:
             raise KeyError(f"Unknown video: {video_id}")
