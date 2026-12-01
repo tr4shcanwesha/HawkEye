@@ -14,6 +14,9 @@
 uploads/
 outputs/
 temp/
+/data/
+/database/
+/vector_store/
 
 # Model Weights (YOLO / CLIP)
 *.pt
