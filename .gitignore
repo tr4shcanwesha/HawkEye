@@ -1,2 +1,29 @@
-venv/
+# Local Databases & Vector Indexes
+*.db
+*.sqlite
+*.sqlite3
+*.faiss
+*.index
+*.pkl
+
+# Media & Video Uploads/Outputs
+*.mp4
+*.avi
+*.mov
+*.mkv
+uploads/
+outputs/
+temp/
+
+# Model Weights (YOLO / CLIP)
+*.pt
+*.pth
+*.onnx
+*.bin
+
+# Python & Environment
+__pycache__/
+*.py[cod]
 .env
+venv/
+.venv/
